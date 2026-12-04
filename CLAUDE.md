@@ -492,6 +492,34 @@ cleaned string to match `/^\d+(\.\d+)?$/`, with no allowance for a leading `-`, 
   test coverage (it isn't part of any of the `.mjs` shared modules under `tests/`); this is a
   one-character regex relaxation, not new calculation logic.
 
+## Properties Page — "Rehab Draws" Filter (12/4)
+Kyle: a filter on the Properties tab for houses that don't have rehab draws. Complements the
+Draw Tracker tab's own universe (every active property with at least one loan carrying a
+`drawFacility`) by letting Kyle isolate the *other* set directly on Properties, instead of
+only being able to infer it by elimination from Draw Tracker.
+- **`hasDrawFacility(p)`** (new module-level helper, declared right next to `sumDrawFees` near
+  the top of `Tracker.jsx`): `(p.loans||[]).some(l=>!l.endDate&&l.drawFacility)` — the exact
+  same test `DrawsPage`'s own `drawLoans` filter uses (an active loan carrying a committed
+  draw facility counts, whether or not anything's actually been drawn against it yet; a closed
+  loan's old facility doesn't). Kept as one shared helper rather than reimplemented inline so
+  the two pages can't quietly drift on what counts.
+- **`propDrawFilter`** — `usePersistedState("nx-propDrawFilter","all")`, a plain `<select>`
+  next to the existing Stage filter on `PropertiesPage`'s toolbar ("All Properties" / "No
+  Rehab Draws" / "Has Rehab Draws") — a per-device remembered choice, same pattern as
+  `nx-propStageFilter`/`nx-propSortMode`, never written to `data`. Applied as one more
+  `.filter()` in the `visible` chain (right after the stage filter, before sort) — so it
+  automatically also narrows `rankMap`, the Pipeline view's columns, and the shortage sort,
+  all of which are built from `visible` itself with no separate copy to keep in sync.
+- **Scope**: condensed/grid/expanded/pipeline views all read from the same filtered `visible`
+  array, so the filter applies identically across all four — no per-view special-casing
+  needed. Doesn't touch `DrawsPage`, `PropertyDashboard`, or any other `propNeeded`/funded-bar
+  call site — this is a Properties-tab-only filter, same "only the page Kyle actually asked
+  about changes" precedent used throughout this file (see Prop Dashboard vs. Properties tab,
+  and the 11/23 Draw Tracker Advance/Regular filter, above).
+- **Tests**: none added — `hasDrawFacility` is a one-line structural check over data already
+  on file, with no new calculation logic; mirrors the "no tests needed" reasoning the 11/23
+  Draw Tracker filter above used for the same kind of derived display/filter classification.
+
 ## Hard Money Rate Comparison (`HardMoneyComparePage`)
 A what-if calculator reached via Settings → "Rate Comparison" (hidden from bookkeepers). Kyle
 types in a hypothetical lender's rate/points/day-count basis; the tool shows what every

@@ -28,7 +28,7 @@ const save = saveData
 // actually landed (11/21: "put a tiny 'version x' thing when clicking on settings... each
 // time tell me what the new version is"). Shown in both the desktop sidebar's Settings
 // dropdown and the mobile nav drawer's settings section.
-const APP_VERSION = "12";
+const APP_VERSION = "13";
 
 const uid   = () => Math.random().toString(36).slice(2, 9);
 // Penny-precise everywhere — so a number on screen always matches the bank statement or
@@ -163,6 +163,12 @@ const drawRemaining = loan => {
 // "Lender Fees" field when closing a property, so draw fees land in Money Costs (not Rehab)
 // without Kyle having to re-add them up by hand. Still just a starting value; editable there.
 const sumDrawFees = loan => (loan?.drawFacility?.draws||[]).reduce((s,d)=>s+(d.fee||0),0);
+
+// Whether a property has any active loan carrying a rehab draw facility at all (committed,
+// whether or not anything's actually been drawn yet) — same test DrawsPage uses to decide
+// whether a property shows up there at all. Used by the Properties page's "Rehab Draws"
+// filter (below) to find the complement: properties DrawsPage never shows.
+const hasDrawFacility = p => (p.loans||[]).some(l=>!l.endDate&&l.drawFacility);
 
 // What lender money actually gets allocated toward: cost to close, rehab, and the interest
 // carry expected over the hold period. Holding costs (taxes, insurance, utilities) are a
@@ -3650,6 +3656,7 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
   const [propSortMode,setPropSortMode]=usePersistedState("nx-propSortMode","shortage");
   const [propSortDir,setPropSortDir]=usePersistedState("nx-propSortDir","asc");
   const [propStageFilter,setPropStageFilter]=usePersistedState("nx-propStageFilter","all");
+  const [propDrawFilter,setPropDrawFilter]=usePersistedState("nx-propDrawFilter","all");
   const [inlineDraw,setInlineDraw]=useState(null); // {propId, loanId, date, amt, fee}
   const [fundsOpen,setFundsOpen]=usePersistedState("nx-propFundsOpen",true);
   const [menuOpen,setMenuOpen]=useState(null);
@@ -3933,6 +3940,10 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
       const [rt,stage]=propStageFilter.split("::");
       return (p.resimpli?.recordType||"_")===rt && p.resimpli?.stage===stage;
     })
+    .filter(p=>{
+      if(propDrawFilter==="all")return true;
+      return propDrawFilter==="none" ? !hasDrawFacility(p) : hasDrawFacility(p);
+    })
     .sort((a,b)=>{
       const d=propSortDir==="asc"?1:-1;
       if(propSortMode==="manual"){
@@ -4055,6 +4066,12 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
             return <option key={value} value={value}>{resimpliStageLabel({recordType,stage},pipelineIndex)}</option>;
           })}
           <option value="__none__">No stage</option>
+        </select>
+        <select value={propDrawFilter} onChange={e=>setPropDrawFilter(e.target.value)}
+          className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-teal-500 shrink-0">
+          <option value="all">All Properties</option>
+          <option value="none">No Rehab Draws</option>
+          <option value="has">Has Rehab Draws</option>
         </select>
         <input type="text" value={propSearch} onChange={e=>setPropSearch(e.target.value)}
           placeholder="Search address or lender…" className={SEARCH_CLS}/>
