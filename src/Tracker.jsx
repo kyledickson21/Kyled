@@ -28,7 +28,7 @@ const save = saveData
 // actually landed (11/21: "put a tiny 'version x' thing when clicking on settings... each
 // time tell me what the new version is"). Shown in both the desktop sidebar's Settings
 // dropdown and the mobile nav drawer's settings section.
-const APP_VERSION = "13";
+const APP_VERSION = "14";
 
 const uid   = () => Math.random().toString(36).slice(2, 9);
 // Penny-precise everywhere — so a number on screen always matches the bank statement or
@@ -169,6 +169,17 @@ const sumDrawFees = loan => (loan?.drawFacility?.draws||[]).reduce((s,d)=>s+(d.f
 // whether a property shows up there at all. Used by the Properties page's "Rehab Draws"
 // filter (below) to find the complement: properties DrawsPage never shows.
 const hasDrawFacility = p => (p.loans||[]).some(l=>!l.endDate&&l.drawFacility);
+
+// Whether a property's active financing is hard money only, with at least one loan carrying
+// a rehab draw facility — the specific case where the Properties page's funded bar (which
+// counts a draw facility's full COMMITTED ceiling, not just what's actually been drawn — see
+// "Prop Dashboard — Funded Means Actual Cash, Not Committed" for why that's deliberate here)
+// can read as "over" by a real amount that isn't actually surplus cash sitting idle — it's
+// just slack in the facility's ceiling versus the estimated need. Kyle doesn't want an
+// over-$X call-out for these — full is full, however big that gap is. Private-money loans
+// (and hard-money loans with no draw facility at all, where `funded` is just the literal
+// principal) are unaffected — "over" there really is more cash in hand than estimated need.
+const isHardMoneyDrawOnly = active => active.length>0 && active.every(l=>l.loanType==="hard") && active.some(l=>l.drawFacility);
 
 // What lender money actually gets allocated toward: cost to close, rehab, and the interest
 // carry expected over the hold period. Holding costs (taxes, insurance, utilities) are a
@@ -4160,12 +4171,13 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
           const short=Math.max(0,needed-funded);
           const _f=!prop.dateSold&&funded>0&&pct(funded,needed)>=95;
           const over=needed>0?Math.max(0,funded-needed):0;
+          const hideOverage=isHardMoneyDrawOnly(active);
           const pd=prop.purchaseDate||(prop.loans.map(l=>l.startDate).filter(Boolean).sort()[0]);
           const daysOwned=pd?Math.floor((new Date(TODAY)-new Date(pd))/86400000):null;
           const months=effectiveMonths(prop);
           const monthlyInt=active.reduce((s,l)=>s+monthlyLoanPayment(l),0);
           const interestCarry=monthlyInt*months;
-          return{prop,active,funded,needed,short,over,full:_f,under:!prop.dateSold&&short>0&&!_f,pd,daysOwned,months,interestCarry};
+          return{prop,active,funded,needed,short,over,hideOverage,full:_f,under:!prop.dateSold&&short>0&&!_f,pd,daysOwned,months,interestCarry};
         });
         // No column header actively clicked — keep rows' order, which already reflects the
         // sort dropdown (propSortMode/propSortDir) via visible[]. A clicked column overrides it —
@@ -4197,7 +4209,7 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
         const rowClass="hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition-colors cursor-pointer";
         const tbody=(
           <tbody className="bg-white dark:bg-[#1C1F2B] divide-y divide-black/[0.04] dark:divide-white/[0.05]">
-            {sorted.map(({prop,active,funded,needed,short,over,under,full,pd,daysOwned,months,interestCarry})=>{
+            {sorted.map(({prop,active,funded,needed,short,over,hideOverage,under,full,pd,daysOwned,months,interestCarry})=>{
               const cells=(<>
                 <td className="py-2.5 px-4 tabular-nums text-[11px] text-slate-300 dark:text-zinc-600">{rankMap[prop.id]}</td>
                 <td className="py-2.5 px-4 font-semibold text-slate-800 dark:text-zinc-100 max-w-[160px]">
@@ -4241,8 +4253,8 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
                 </td>
                 <td className="py-2.5 px-4 text-right whitespace-nowrap">
                   {prop.dateSold&&<span className="text-slate-400 dark:text-zinc-500 font-semibold">Sold</span>}
-                  {full&&short===0&&over>needed*0.05&&<span className="text-amber-600 dark:text-amber-400 font-semibold tabular-nums">+{$$p(over)} over</span>}
-                  {full&&short===0&&over<=needed*0.05&&<span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Full</span>}
+                  {full&&short===0&&over>needed*0.05&&!hideOverage&&<span className="text-amber-600 dark:text-amber-400 font-semibold tabular-nums">+{$$p(over)} over</span>}
+                  {full&&short===0&&(over<=needed*0.05||hideOverage)&&<span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Full</span>}
                   {full&&short>0&&<span className="text-emerald-600 dark:text-emerald-400 font-bold tabular-nums">−{$$p(short)}</span>}
                   {under&&<span className="text-red-500 dark:text-red-400 font-bold tabular-nums">−{$$p(short)}</span>}
                   {!prop.dateSold&&!full&&!under&&funded===0&&<span className="text-slate-300 dark:text-zinc-600">—</span>}
@@ -4319,6 +4331,7 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
             const full=!prop.dateSold&&funded>0&&pct(funded,needed)>=95;
             const under=!prop.dateSold&&short>0&&!full;
             const over=needed>0?Math.max(0,funded-needed):0;
+            const hideOverage=isHardMoneyDrawOnly(active);
             const pd=prop.purchaseDate||(prop.loans.map(l=>l.startDate).filter(Boolean).sort()[0]);
             const daysOwned=pd?Math.floor((new Date(TODAY)-new Date(pd))/86400000):null;
             return (
@@ -4333,8 +4346,8 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
                     </div>
                     <div className="shrink-0 text-[11px] whitespace-nowrap">
                       {prop.dateSold&&<span className="text-slate-400 dark:text-zinc-500 font-semibold">Sold</span>}
-                      {full&&short===0&&over>needed*0.05&&<span className="text-amber-600 dark:text-amber-400 font-bold tabular-nums">+{h$(over)}</span>}
-                      {full&&short===0&&over<=needed*0.05&&<span className="text-emerald-600 dark:text-emerald-400 font-bold">✓ Full</span>}
+                      {full&&short===0&&over>needed*0.05&&!hideOverage&&<span className="text-amber-600 dark:text-amber-400 font-bold tabular-nums">+{h$(over)}</span>}
+                      {full&&short===0&&(over<=needed*0.05||hideOverage)&&<span className="text-emerald-600 dark:text-emerald-400 font-bold">✓ Full</span>}
                       {full&&short>0&&<span className="text-emerald-600 dark:text-emerald-400 font-bold tabular-nums">-{h$(short)}</span>}
                       {under&&<span className="text-red-600 dark:text-red-400 font-bold tabular-nums">-{h$(short)}</span>}
                     </div>
@@ -4384,6 +4397,7 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
           const full=!prop.dateSold&&funded>0&&pct(funded,needed)>=95;
           const under=!prop.dateSold&&short>0&&!full;
           const over=needed>0?Math.max(0,funded-needed):0;
+          const hideOverage=isHardMoneyDrawOnly(active);
           const rawPct=needed>0?Math.round(funded/needed*100):0;
           const isOpen=!!expanded[prop.id];
           const months=effectiveMonths(prop);
@@ -4413,8 +4427,8 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
                   </div>
                   <div className="shrink-0 flex items-center gap-1.5">
                     {prop.dateSold&&<span className="text-slate-400 dark:text-zinc-500 text-xs font-semibold">Sold</span>}
-                    {full&&short===0&&over>needed*0.05&&<span className="text-amber-600 dark:text-amber-400 font-bold tabular-nums">+{h$(over)} over</span>}
-                    {full&&short===0&&over<=needed*0.05&&<span className="text-emerald-600 dark:text-emerald-400 font-bold">✓ Full</span>}
+                    {full&&short===0&&over>needed*0.05&&!hideOverage&&<span className="text-amber-600 dark:text-amber-400 font-bold tabular-nums">+{h$(over)} over</span>}
+                    {full&&short===0&&(over<=needed*0.05||hideOverage)&&<span className="text-emerald-600 dark:text-emerald-400 font-bold">✓ Full</span>}
                     {full&&short>0&&<span className="text-emerald-600 dark:text-emerald-400 font-bold tabular-nums">-{h$(short)}</span>}
                     {under&&<span className="text-red-600 dark:text-red-400 font-bold tabular-nums">-{h$(short)}</span>}
                   </div>
@@ -4585,6 +4599,7 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
                   const full=!prop.dateSold&&funded>0&&pct(funded,needed)>=95;
                   const under=!prop.dateSold&&short>0&&!full;
                   const over=needed>0?Math.max(0,funded-needed):0;
+                  const hideOverage=isHardMoneyDrawOnly(active);
                   return (
                     <button key={prop.id} onClick={()=>openPanel?.({type:'property',id:prop.id})}
                       className="w-full text-left rounded-xl bg-white dark:bg-[#1C1F2B] shadow-[0_1px_6px_rgba(0,0,0,0.06)] dark:shadow-none p-3 hover:-translate-y-0.5 transition-all">
@@ -4606,7 +4621,7 @@ function PropertiesPage({ data, update, pendingAction, onClearPendingAction }) {
                           </div>
                           {(under||((full&&short>0)||(full&&over>0)))&&(
                             <div className={`text-[10px] font-semibold mt-0.5 tabular-nums ${under?"text-red-600 dark:text-red-400":"text-emerald-600 dark:text-emerald-400"}`}>
-                              {under?`-${h$(short)} short`:over>0?`+${h$(over)} surplus`:null}
+                              {under?`-${h$(short)} short`:(full&&over>0)?(hideOverage?"✓ Full":`+${h$(over)} surplus`):null}
                             </div>
                           )}
                         </>

@@ -520,6 +520,43 @@ only being able to infer it by elimination from Draw Tracker.
   on file, with no new calculation logic; mirrors the "no tests needed" reasoning the 11/23
   Draw Tracker filter above used for the same kind of derived display/filter classification.
 
+## Properties Page — Hard-money-with-draws never shows an "over" surplus (12/18)
+Kyle: "any houses that only have hard money with rehab draws, if those draws put it over the
+full funded amount it doesnt show as a +$ number, it just shows as full." The Properties page's
+funded bar deliberately counts a draw facility's full COMMITTED ceiling (not just what's
+actually been drawn — see "Prop Dashboard — Funded Means Actual Cash, Not Committed" above for
+why Properties and Prop Dashboard intentionally differ here) — for a property financed entirely
+by hard money with a sizable committed rehab facility, that ceiling can exceed the estimated
+funding need by a real amount even though nothing like that much cash is actually sitting
+idle; it's just slack in the facility's size. All four Properties views (condensed, grid,
+expanded, pipeline) already special-cased a *small* overage (≤5% of `needed`) as "✓ Full"
+rather than a literal `+$X over`/`surplus` call-out — Kyle's ask was to extend that same
+"✓ Full" treatment to this specific case regardless of how large the gap is.
+- **`isHardMoneyDrawOnly(active)`** (new module-level helper, declared right next to
+  `hasDrawFacility` near the top of `Tracker.jsx`): `active.length>0 &&
+  active.every(l=>l.loanType==="hard") && active.some(l=>l.drawFacility)` — every active loan
+  on the property is hard money, AND at least one of them carries a draw facility. A property
+  with any private-money loan in the mix, or pure hard money with no draw facility at all
+  (where `funded` is just the literal principal, so "over" really is more cash in hand than
+  estimated need), is unaffected.
+- **Wiring**: each of the four views' existing `over=needed>0?Math.max(0,funded-needed):0`
+  computation now also computes `hideOverage=isHardMoneyDrawOnly(active)` right next to it, and
+  the existing "is this overage big enough to call out" condition (`over>needed*0.05`) is now
+  additionally gated `&&!hideOverage` — so for these properties the amber `+$X over`/`surplus`
+  branch never fires and the emerald `✓ Full` branch fires in its place, no matter how large
+  `over` is. The pipeline view had no 5%-threshold distinction to begin with (any `over>0`
+  showed `+$X surplus`) — its ternary now checks `hideOverage` the same way, showing `✓ Full`
+  instead of the dollar figure.
+- **Scope**: Properties page only (condensed/grid/expanded/pipeline), same precedent as the
+  Rehab Draws filter just above — `PropertyDashboard`, `PropertyDetailPage` (which has no
+  "over" surplus call-out at all — its own Shortage stat tile already just floors at $0 with no
+  equivalent bug), `RehabPriorityPage`, and the Dashboard's funding-gap tiles are untouched;
+  none of them render a `+$`-style overage figure in the first place (checked by grepping every
+  `surplus`/`over` call site in the file).
+- **Tests**: none added — `isHardMoneyDrawOnly` is a one-line structural check over data
+  already on file (loan type + draw facility presence), with no new calculation logic; same
+  "no tests needed" reasoning as `hasDrawFacility` just above.
+
 ## Hard Money Rate Comparison (`HardMoneyComparePage`)
 A what-if calculator reached via Settings → "Rate Comparison" (hidden from bookkeepers). Kyle
 types in a hypothetical lender's rate/points/day-count basis; the tool shows what every
